@@ -39,7 +39,7 @@ const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 let useCustomSounds = SOUND_CFG.useCustom !== false;
 
 function playSynth(freq, type, dur, vol = 0.08) {
-  if (audioCtx.state === 'suspended') audioCtx.resume();
+  if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
   const o = audioCtx.createOscillator();
   const g = audioCtx.createGain();
   o.type = type;
@@ -111,7 +111,7 @@ addBlock(65, 5, 0, 2, 10, 130);
 const player = {
   pos: new THREE.Vector3(0, 2.2, 32),
   vel: new THREE.Vector3(),
-  yaw: 0, pitch: 0, hp: 100, height: 2.2, grounded: false,
+  yaw: 0, pitch: 0, hp: 100, height: 2.2, grounded: true,
   weapon: 0, lastShot: 0, reloading: false, scoped: false,
   sliding: false, slideTimer: 0, grapplePoint: null, tpCooldown: 0, combo: 1
 };
@@ -161,7 +161,7 @@ const joyBase = document.getElementById('joystick-base');
 const joyStick = document.getElementById('joystick-stick');
 
 joyZone.addEventListener('touchstart', e => {
-  if (hudEditMode) return;
+  if (hudEditMode || joyActive) return;
   const t = e.changedTouches[0];
   joyActive = true; joyId = t.identifier;
   joyStart = { x: t.clientX, y: t.clientY };
@@ -169,7 +169,7 @@ joyZone.addEventListener('touchstart', e => {
   joyBase.style.left = t.clientX + 'px'; joyBase.style.top = t.clientY + 'px';
 });
 joyZone.addEventListener('touchmove', e => {
-  if (hudEditMode) return;
+  if (hudEditMode || !joyActive) return;
   for (const t of e.changedTouches) {
     if (t.identifier === joyId) {
       const dx = t.clientX - joyStart.x, dy = t.clientY - joyStart.y;
@@ -180,25 +180,27 @@ joyZone.addEventListener('touchmove', e => {
     }
   }
 });
-joyZone.addEventListener('touchend', e => {
+function endJoystick(e) {
   for (const t of e.changedTouches) {
     if (t.identifier === joyId) {
-      joyActive = false; joyVec = { x: 0, y: 0 };
+      joyActive = false; joyId = null; joyVec = { x: 0, y: 0 };
       joyBase.style.display = 'none';
       joyStick.style.transform = 'translate(-50%, -50%)';
     }
   }
-});
+}
+joyZone.addEventListener('touchend', endJoystick);
+joyZone.addEventListener('touchcancel', endJoystick);
 
 let lookId = null, lastLook = { x: 0, y: 0 };
 const lookZone = document.getElementById('look-zone');
 lookZone.addEventListener('touchstart', e => {
-  if (hudEditMode) return;
+  if (hudEditMode || lookId !== null) return;
   const t = e.changedTouches[0];
   lookId = t.identifier; lastLook = { x: t.clientX, y: t.clientY };
 });
 lookZone.addEventListener('touchmove', e => {
-  if (hudEditMode) return;
+  if (hudEditMode || lookId === null) return;
   for (const t of e.changedTouches) {
     if (t.identifier === lookId) {
       const baseSens = player.scoped ? VALUES.scopeSensitivity : VALUES.lookSensitivity;
@@ -209,9 +211,11 @@ lookZone.addEventListener('touchmove', e => {
     }
   }
 });
-lookZone.addEventListener('touchend', e => {
+function endLook(e) {
   for (const t of e.changedTouches) if (t.identifier === lookId) lookId = null;
-});
+}
+lookZone.addEventListener('touchend', endLook);
+lookZone.addEventListener('touchcancel', endLook);
 
 // Custom HUD Drag & Save
 const HUD_STORAGE_KEY = 'fragbyte_custom_hud_v1';
@@ -270,13 +274,15 @@ document.querySelectorAll('.hud-movable').forEach(btn => {
   });
 });
 
-document.getElementById('btn-hud-edit').addEventListener('click', () => {
+document.getElementById('btn-hud-edit').addEventListener('click', e => {
+  e.stopPropagation();
   hudEditMode = !hudEditMode;
   document.body.classList.toggle('hud-editing', hudEditMode);
   document.getElementById('hud-edit-bar').classList.toggle('hidden', !hudEditMode);
 });
-document.getElementById('btn-hud-reset').addEventListener('click', resetHudLayout);
-document.getElementById('btn-hud-done').addEventListener('click', () => {
+document.getElementById('btn-hud-reset').addEventListener('click', e => { e.stopPropagation(); resetHudLayout(); });
+document.getElementById('btn-hud-done').addEventListener('click', e => {
+  e.stopPropagation();
   hudEditMode = false;
   document.body.classList.remove('hud-editing');
   document.getElementById('hud-edit-bar').classList.add('hidden');
@@ -285,7 +291,7 @@ document.getElementById('btn-hud-done').addEventListener('click', () => {
 
 // Settings Modal
 const settingsModal = document.getElementById('settings-modal');
-document.getElementById('btn-open-settings').addEventListener('click', () => settingsModal.classList.remove('hidden'));
+document.getElementById('btn-open-settings').addEventListener('click', e => { e.stopPropagation(); settingsModal.classList.remove('hidden'); });
 document.getElementById('btn-open-settings-menu').addEventListener('click', () => settingsModal.classList.remove('hidden'));
 document.getElementById('btn-close-settings').addEventListener('click', () => settingsModal.classList.add('hidden'));
 
@@ -308,6 +314,23 @@ document.getElementById('custom-sound-toggle').addEventListener('change', e => {
   useCustomSounds = e.target.checked;
 });
 
+// Helper to bind fast mobile touch + click on action buttons without duplicate double-trigger
+function bindActionButton(id, handler) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  let lastTrigger = 0;
+  const run = e => {
+    if (hudEditMode) return;
+    e.stopPropagation();
+    const now = performance.now();
+    if (now - lastTrigger < 120) return;
+    lastTrigger = now;
+    handler(e);
+  };
+  el.addEventListener('touchstart', e => { e.preventDefault(); run(e); }, { passive: false });
+  el.addEventListener('click', run);
+}
+
 // Weapons & Abilities
 let firing = false;
 function updateHUD() {
@@ -320,8 +343,9 @@ function updateHUD() {
 }
 
 document.querySelectorAll('.w-tab').forEach(btn => {
-  btn.addEventListener('click', () => {
+  btn.addEventListener('click', e => {
     if (hudEditMode) return;
+    e.stopPropagation();
     player.weapon = parseInt(btn.dataset.weapon);
     player.scoped = false;
     camera.fov = 75; camera.updateProjectionMatrix();
@@ -393,35 +417,43 @@ function reloadWeapon() {
 }
 
 const btnFire = document.getElementById('btn-fire');
-btnFire.addEventListener('touchstart', e => { if (hudEditMode) return; e.preventDefault(); firing = true; fireWeapon(); });
-btnFire.addEventListener('touchend', () => firing = false);
+btnFire.addEventListener('touchstart', e => { if (hudEditMode) return; e.preventDefault(); e.stopPropagation(); firing = true; fireWeapon(); }, { passive: false });
+btnFire.addEventListener('touchend', e => { e.stopPropagation(); firing = false; });
+btnFire.addEventListener('touchcancel', () => { firing = false; });
 btnFire.addEventListener('mousedown', () => { if (!hudEditMode) { firing = true; fireWeapon(); } });
-btnFire.addEventListener('mouseup', () => firing = false);
+btnFire.addEventListener('mouseup', () => { firing = false; });
 
-document.getElementById('btn-jump').addEventListener('click', () => {
-  if (!hudEditMode && player.grounded) {
+bindActionButton('btn-jump', () => {
+  if (player.grounded) {
     player.vel.y = VALUES.jumpVelocity;
     player.grounded = false;
     playSound('jump', 210, 'sine', 0.08);
   }
 });
-document.getElementById('btn-reload').addEventListener('click', reloadWeapon);
-document.getElementById('btn-scope').addEventListener('click', () => {
-  if (hudEditMode) return;
+
+bindActionButton('btn-reload', reloadWeapon);
+
+bindActionButton('btn-scope', () => {
   player.scoped = !player.scoped;
   camera.fov = player.scoped ? 28 : 75;
   camera.updateProjectionMatrix();
   document.getElementById('scope-overlay').style.display = player.scoped ? 'block' : 'none';
 });
-document.getElementById('btn-slide').addEventListener('click', () => {
-  if (!hudEditMode && !player.sliding && player.grounded) {
+
+bindActionButton('btn-slide', () => {
+  if (!player.sliding && player.grounded) {
     player.sliding = true;
     player.slideTimer = VALUES.slideDuration;
     playSound('slide', 115, 'triangle', 0.18);
   }
 });
-document.getElementById('btn-grapple').addEventListener('click', () => {
-  if (hudEditMode) return;
+
+bindActionButton('btn-grapple', () => {
+  if (player.grapplePoint) {
+    player.grapplePoint = null;
+    tetherLine.visible = false;
+    return;
+  }
   const ray = new THREE.Raycaster();
   const dir = new THREE.Vector3();
   camera.getWorldDirection(dir);
@@ -432,18 +464,30 @@ document.getElementById('btn-grapple').addEventListener('click', () => {
     player.grapplePoint = hits[0].point.clone();
     tetherLine.visible = true;
     playSound('grapple', 450, 'square', 0.12);
+  } else {
+    // Fallback forward grapple arc so mobile players can test hook anywhere
+    const fallback = player.pos.clone().addScaledVector(dir.normalize(), 20);
+    fallback.y = Math.max(8, fallback.y + 7);
+    player.grapplePoint = fallback;
+    tetherLine.visible = true;
+    playSound('grapple', 450, 'square', 0.12);
   }
 });
-document.getElementById('btn-teleport').addEventListener('click', () => {
-  if (hudEditMode || player.tpCooldown > 0) return;
+
+bindActionButton('btn-teleport', () => {
+  if (player.tpCooldown > 0) return;
   const dir = new THREE.Vector3();
   camera.getWorldDirection(dir);
-  dir.y = 0; dir.normalize();
+  dir.y = 0;
+  if (dir.lengthSq() < 0.0001) dir.set(0, 0, -1);
+  dir.normalize();
   player.pos.addScaledVector(dir, VALUES.teleportDistance);
+  player.pos.x = Math.max(-62, Math.min(62, player.pos.x));
+  player.pos.z = Math.max(-62, Math.min(62, player.pos.z));
   player.tpCooldown = VALUES.teleportCooldown;
   const flash = document.getElementById('teleport-flash');
   flash.style.opacity = '1';
-  setTimeout(() => flash.style.opacity = '0', 120);
+  setTimeout(() => { flash.style.opacity = '0'; }, 120);
   playSound('teleport', 180, 'sawtooth', 0.15);
 });
 
@@ -452,6 +496,7 @@ let peer = null, conn = null, gameStarted = false, remotePeer = null;
 function startGame(withBots = false) {
   gameStarted = true;
   loadHudLayout();
+  applyButtonUI();
   document.getElementById('menu-screen').classList.add('hidden');
   document.getElementById('hud').classList.remove('hidden');
   if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
@@ -518,14 +563,20 @@ function loop(now) {
       player.grapplePoint = null;
       tetherLine.visible = false;
       player.vel.y = 8;
+      player.grounded = false;
     } else {
       toPoint.normalize();
       player.pos.addScaledVector(toPoint, VALUES.grappleSpeed * dt);
       tetherLine.geometry.setFromPoints([player.pos.clone().add(new THREE.Vector3(0, -0.5, 0)), player.grapplePoint]);
     }
   } else {
-    player.pos.addScaledVector(forward, -joyVec.y * speed * dt);
-    player.pos.addScaledVector(right, joyVec.x * speed * dt);
+    const moveFwd = -joyVec.y;
+    const moveRight = joyVec.x;
+    player.pos.addScaledVector(forward, moveFwd * speed * dt);
+    player.pos.addScaledVector(right, moveRight * speed * dt);
+    player.pos.x = Math.max(-62, Math.min(62, player.pos.x));
+    player.pos.z = Math.max(-62, Math.min(62, player.pos.z));
+
     player.vel.y -= VALUES.gravity * dt;
     player.pos.y += player.vel.y * dt;
     if (player.pos.y <= player.height) {
