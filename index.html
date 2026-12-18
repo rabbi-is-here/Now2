@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>FRAGBYTE // INK</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <div id="crosshair"></div>
+  <div id="scope-overlay"></div>
+  <div id="teleport-flash"></div>
+  <div id="damage-flash"></div>
+
+  <div id="menu-screen">
+    <div class="sketch-card">
+      <h1>FRAGBYTE // INK</h1>
+      <p class="subtitle">3D Sketchbook Mobile FPS</p>
+
+      <div class="room-box">
+        <div id="room-code-display">ROOM: ----</div>
+        <button id="btn-create" class="ink-btn primary">CREATE ROOM</button>
+      </div>
+
+      <div class="join-box">
+        <input id="room-input" type="text" maxlength="4" placeholder="4-DIGIT CODE" />
+        <button id="btn-join" class="ink-btn">JOIN ROOM</button>
+      </div>
+
+      <button id="btn-bots" class="ink-btn secondary">PLAY WITH BOTS</button>
+      <button id="btn-open-settings-menu" class="ink-btn" style="width:100%; margin-top:8px;">SETTINGS &amp; HUD</button>
+      <div id="status-text">Ready to deploy.</div>
+    </div>
+  </div>
+
+  <div id="hud" class="hidden">
+    <div id="combo-badge">x1 COMBO</div>
+    <div id="kill-banner" class="hidden">ELIMINATED // +600</div>
+
+    <div id="top-right-tools">
+      <button id="btn-hud-edit" class="tool-btn">HUD EDIT</button>
+      <button id="btn-open-settings" class="tool-btn">SETTINGS</button>
+    </div>
+
+    <div id="hud-edit-bar" class="hidden">
+      <span>Drag buttons to move</span>
+      <button id="btn-hud-reset" class="tool-btn">RESET</button>
+      <button id="btn-hud-done" class="tool-btn done">SAVE &amp; EXIT</button>
+    </div>
+
+    <div id="hud-left">
+      <div class="hp-container">
+        <div id="hp-bar"></div>
+        <span id="hp-text">100 HP</span>
+      </div>
+      <div id="ammo-display">30 / 30</div>
+    </div>
+
+    <div id="hud-right">
+      <div id="weapon-label">RIFLE</div>
+    </div>
+
+    <div id="weapon-tabs">
+      <button class="w-tab active" data-weapon="0">RIFLE</button>
+      <button class="w-tab" data-weapon="1">SHOTGUN</button>
+      <button class="w-tab" data-weapon="2">SNIPER</button>
+      <button class="w-tab" data-weapon="3">KATANA</button>
+    </div>
+
+    <div id="joystick-zone">
+      <div id="joystick-base"><div id="joystick-stick"></div></div>
+    </div>
+
+    <div id="look-zone"></div>
+
+    <div id="controls-cluster">
+      <button id="btn-fire" class="ctrl-btn hud-movable fire">FIRE</button>
+      <button id="btn-scope" class="ctrl-btn hud-movable">SCOPE</button>
+      <button id="btn-jump" class="ctrl-btn hud-movable">JUMP</button>
+      <button id="btn-reload" class="ctrl-btn hud-movable">RLD</button>
+      <button id="btn-slide" class="ctrl-btn hud-movable ability">SLIDE</button>
+      <button id="btn-grapple" class="ctrl-btn hud-movable ability">HOOK</button>
+      <button id="btn-teleport" class="ctrl-btn hud-movable ability">
+        <span class="btn-label">BLINK</span>
+        <span id="tp-cd"></span>
+      </button>
+    </div>
+  </div>
+
+  <div id="settings-modal" class="hidden">
+    <div class="sketch-card">
+      <h2>SETTINGS</h2>
+
+      <div class="setting-row">
+        <label for="sens-slider">Look Sensitivity: <span id="sens-val">1.0</span>x</label>
+        <input id="sens-slider" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
+      </div>
+
+      <div class="setting-row">
+        <label for="scope-sens-slider">Scope Sensitivity: <span id="scope-sens-val">0.5</span>x</label>
+        <input id="scope-sens-slider" type="range" min="0.1" max="2.0" step="0.1" value="0.5" />
+      </div>
+
+      <div class="setting-row toggle-row">
+        <span>Use Custom Sound Files (sounds.js)</span>
+        <input id="custom-sound-toggle" type="checkbox" checked />
+      </div>
+
+      <div class="modal-actions">
+        <button id="btn-close-settings" class="ink-btn primary">DONE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Separate Config Files -->
+  <script src="values.js"></script>
+  <script src="sounds.js"></script>
+  <script src="button-ui.js"></script>
+  <!-- Main Game Engine -->
+  <script src="game.js"></script>
+</body>
+</html>
