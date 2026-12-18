@@ -1,0 +1,458 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+body, html {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #f4f4f0;
+  font-family: 'Courier New', monospace;
+  color: #111;
+}
+
+#game-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* Crosshair & Screen Overlays */
+#crosshair {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  border: 2px solid #111;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#scope-overlay {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle, transparent 28%, #111 29%);
+  display: none;
+  pointer-events: none;
+  z-index: 9;
+}
+
+#teleport-flash,
+#damage-flash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  z-index: 15;
+}
+
+#teleport-flash {
+  background: rgba(15, 15, 20, 0.85);
+}
+
+#damage-flash {
+  background: rgba(210, 20, 30, 0.35);
+}
+
+/* Menu & Modals */
+#menu-screen,
+#settings-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(244, 244, 240, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 60;
+}
+
+.sketch-card {
+  background: #fff;
+  border: 3px solid #111;
+  box-shadow: 6px 6px 0 #111;
+  padding: 20px 24px;
+  width: 92%;
+  max-width: 390px;
+  text-align: center;
+}
+
+.sketch-card h1 {
+  font-size: 1.75rem;
+  letter-spacing: 2px;
+}
+
+.sketch-card h2 {
+  font-size: 1.3rem;
+  margin-bottom: 14px;
+  letter-spacing: 1px;
+}
+
+.subtitle {
+  font-size: 0.85rem;
+  margin-bottom: 14px;
+  color: #555;
+}
+
+.room-box,
+.join-box {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+  justify-content: center;
+}
+
+#room-code-display {
+  border: 2px dashed #111;
+  padding: 8px 12px;
+  font-weight: bold;
+  flex: 1;
+}
+
+#room-input {
+  border: 2px solid #111;
+  padding: 8px;
+  width: 130px;
+  text-align: center;
+  font-family: inherit;
+  font-weight: bold;
+}
+
+.ink-btn {
+  border: 2px solid #111;
+  background: #fff;
+  color: #111;
+  padding: 9px 14px;
+  font-family: inherit;
+  font-weight: bold;
+  box-shadow: 3px 3px 0 #111;
+  cursor: pointer;
+}
+
+.ink-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #111;
+}
+
+.ink-btn.primary {
+  background: #111;
+  color: #fff;
+}
+
+.ink-btn.secondary {
+  width: 100%;
+  background: #e63946;
+  color: #fff;
+  margin-top: 4px;
+}
+
+#status-text {
+  margin-top: 10px;
+  font-size: 0.78rem;
+  color: #444;
+}
+
+.setting-row {
+  text-align: left;
+  margin-bottom: 14px;
+  font-size: 0.85rem;
+  font-weight: bold;
+}
+
+.setting-row input[type="range"] {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.toggle-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* HUD */
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+}
+
+#combo-badge {
+  position: fixed;
+  top: 12px;
+  left: 16px;
+  background: #111;
+  color: #fff;
+  padding: 4px 10px;
+  font-weight: bold;
+  font-size: 0.85rem;
+  border: 2px solid #fff;
+  box-shadow: 3px 3px 0 #111;
+}
+
+#kill-banner {
+  position: fixed;
+  top: 22%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #111;
+  color: #e63946;
+  padding: 8px 18px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  border: 2px solid #e63946;
+}
+
+#top-right-tools {
+  position: fixed;
+  top: 12px;
+  right: 16px;
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+  z-index: 30;
+}
+
+.tool-btn {
+  border: 2px solid #111;
+  background: #fff;
+  color: #111;
+  padding: 5px 9px;
+  font-family: inherit;
+  font-size: 0.7rem;
+  font-weight: bold;
+  box-shadow: 2px 2px 0 #111;
+}
+
+.tool-btn.done {
+  background: #111;
+  color: #fff;
+}
+
+#hud-edit-bar {
+  position: fixed;
+  top: 46px;
+  right: 16px;
+  background: #fff;
+  border: 2px solid #111;
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.72rem;
+  font-weight: bold;
+  pointer-events: auto;
+  z-index: 35;
+}
+
+#hud-left {
+  position: fixed;
+  bottom: 14px;
+  left: 16px;
+}
+
+.hp-container {
+  position: relative;
+  width: 150px;
+  height: 22px;
+  border: 2px solid #111;
+  background: #fff;
+  margin-bottom: 4px;
+}
+
+#hp-bar {
+  height: 100%;
+  width: 100%;
+  background: repeating-linear-gradient(
+    -45deg,
+    #e63946,
+    #e63946 6px,
+    #111 6px,
+    #111 10px
+  );
+  transition: width 0.1s;
+}
+
+#hp-text {
+  position: absolute;
+  inset: 0;
+  font-size: 0.75rem;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  text-shadow: 1px 1px 0 #111;
+}
+
+#ammo-display {
+  font-size: 1.1rem;
+  font-weight: bold;
+  background: #fff;
+  border: 2px solid #111;
+  padding: 2px 8px;
+  display: inline-block;
+}
+
+#hud-right {
+  position: fixed;
+  top: 44px;
+  right: 16px;
+}
+
+#weapon-label {
+  background: #fff;
+  border: 2px solid #111;
+  padding: 4px 10px;
+  font-weight: bold;
+  font-size: 0.8rem;
+}
+
+/* Weapon Switcher Tabs */
+#weapon-tabs {
+  position: fixed;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  pointer-events: auto;
+  z-index: 25;
+}
+
+.w-tab {
+  background: #fff;
+  border: 2px solid #111;
+  padding: 5px 8px;
+  font-size: 0.7rem;
+  font-weight: bold;
+  font-family: inherit;
+}
+
+.w-tab.active {
+  background: #111;
+  color: #fff;
+}
+
+/* Touch Zones */
+#joystick-zone {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 50vw;
+  height: 100vh;
+  pointer-events: auto;
+}
+
+#joystick-base {
+  position: absolute;
+  width: 96px;
+  height: 96px;
+  border: 2px dashed rgba(17, 17, 17, 0.5);
+  border-radius: 50%;
+  display: none;
+  transform: translate(-50%, -50%);
+}
+
+#joystick-stick {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 40px;
+  height: 40px;
+  background: rgba(17, 17, 17, 0.65);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+#look-zone {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: 50vw;
+  height: 100vh;
+  pointer-events: auto;
+}
+
+/* Action Buttons */
+#controls-cluster {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+}
+
+.ctrl-btn {
+  position: fixed;
+  pointer-events: auto;
+  border: 2px solid #111;
+  background: rgba(255, 255, 255, 0.88);
+  color: #111;
+  font-family: inherit;
+  font-weight: bold;
+  font-size: 0.7rem;
+  border-radius: 50%;
+  width: 48px;
+  height: 48px;
+  box-shadow: 2px 2px 0 #111;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+}
+
+/* Default Button Positions */
+.ctrl-btn.fire {
+  width: 70px;
+  height: 70px;
+  right: 22px;
+  bottom: 22px;
+  background: #e63946;
+  color: #fff;
+  font-size: 0.85rem;
+}
+
+#btn-scope { right: 104px; bottom: 28px; }
+#btn-jump { right: 24px; bottom: 104px; }
+#btn-reload { right: 88px; bottom: 86px; }
+#btn-slide { right: 162px; bottom: 28px; }
+#btn-grapple { right: 148px; bottom: 86px; }
+#btn-teleport { right: 86px; bottom: 146px; }
+
+.ctrl-btn.ready {
+  background: #111;
+  color: #fff;
+}
+
+.ctrl-btn.ability {
+  border-width: 2.5px;
+}
+
+/* Highlight during HUD Edit mode */
+body.hud-editing .hud-movable {
+  outline: 2px dashed #e63946;
+  background: rgba(255, 255, 255, 0.96);
+  color: #111;
+  z-index: 40;
+}
