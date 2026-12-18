@@ -3,11 +3,13 @@ const VALUES = window.GAME_VALUES || {
   moveSpeed: 13, slideSpeed: 24, slideDuration: 0.55, jumpVelocity: 11.5,
   gravity: 28, grappleSpeed: 36, grappleMaxRange: 45, teleportDistance: 13,
   teleportCooldown: 4.0, lookSensitivity: 1.0, scopeSensitivity: 0.5,
+  bulletColor: 0x111111,
+  tracerDurationMs: 90,
   weapons: [
-    { name: 'RIFLE',   dmg: 22, pellets: 1, rate: 110,  mag: 30, ammo: 30, reload: 1100, range: 120, auto: true },
-    { name: 'SHOTGUN', dmg: 18, pellets: 6, rate: 620,  mag: 8,  ammo: 8,  reload: 1300, range: 35,  auto: false },
-    { name: 'SNIPER',  dmg: 95, pellets: 1, rate: 1050, mag: 5,  ammo: 5,  reload: 1600, range: 200, auto: false },
-    { name: 'KATANA',  dmg: 65, pellets: 1, rate: 360,  mag: 99, ammo: 99, reload: 0,    range: 6.5, auto: false }
+    { name: 'RIFLE',   dmg: 22, pellets: 1, rate: 110,  mag: 30, ammo: 30, reload: 1100, range: 120, auto: true,  spread: 0.015 },
+    { name: 'SHOTGUN', dmg: 18, pellets: 6, rate: 620,  mag: 8,  ammo: 8,  reload: 1300, range: 35,  auto: false, spread: 0.085 },
+    { name: 'SNIPER',  dmg: 95, pellets: 1, rate: 1050, mag: 5,  ammo: 5,  reload: 1600, range: 200, auto: false, spread: 0.002 },
+    { name: 'KATANA',  dmg: 65, pellets: 1, rate: 360,  mag: 99, ammo: 99, reload: 0,    range: 6.5, auto: false, spread: 0 }
   ]
 };
 
@@ -79,7 +81,9 @@ scene.add(camera);
 const matWall = new THREE.MeshBasicMaterial({ color: 0xefefef });
 const matRed = new THREE.MeshBasicMaterial({ color: 0xe63946 });
 const matEdge = new THREE.LineBasicMaterial({ color: 0x111111 });
-const grappleMeshes = [];
+
+const colliders = [];
+const worldMeshes = [];
 
 function addBlock(x, y, z, w, h, d, isRed = false) {
   const geo = new THREE.BoxGeometry(w, h, d);
@@ -87,7 +91,17 @@ function addBlock(x, y, z, w, h, d, isRed = false) {
   mesh.position.set(x, y, z);
   mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), matEdge));
   scene.add(mesh);
-  grappleMeshes.push(mesh);
+
+  const box = {
+    minX: x - w / 2,
+    maxX: x + w / 2,
+    minY: y - h / 2,
+    maxY: y + h / 2,
+    minZ: z - d / 2,
+    maxZ: z + d / 2
+  };
+  colliders.push(box);
+  worldMeshes.push(mesh);
   return mesh;
 }
 
@@ -96,6 +110,7 @@ floor.rotation.x = -Math.PI / 2;
 scene.add(floor);
 scene.add(new THREE.GridHelper(140, 28, 0x222222, 0xcccccc));
 
+// Multi-level Arena Blocks
 addBlock(0, 6, -24, 16, 12, 6);
 addBlock(-28, 9, -20, 10, 18, 10);
 addBlock(28, 9, -20, 10, 18, 10);
@@ -106,6 +121,109 @@ addBlock(0, 5, -65, 130, 10, 2);
 addBlock(0, 5, 65, 130, 10, 2);
 addBlock(-65, 5, 0, 2, 10, 130);
 addBlock(65, 5, 0, 2, 10, 130);
+
+// ============================================================================
+// COLLISION HELPERS (3D Box / AABB Check for Player)
+// ============================================================================
+const PLAYER_RADIUS = 0.65;
+
+function getPlayerFeetY(pos, eyeHeight) {
+  return pos.y - eyeHeight;
+}
+
+function collidesAt(pos, eyeHeight) {
+  const feetY = getPlayerFeetY(pos, eyeHeight);
+  const headY = pos.y + 0.2;
+
+  for (let i = 0; i < colliders.length; i++) {
+    const b = colliders[i];
+    const overlapX = (pos.x + PLAYER_RADIUS > b.minX) && (pos.x - PLAYER_RADIUS < b.maxX);
+    const overlapZ = (pos.z + PLAYER_RADIUS > b.minZ) && (pos.z - PLAYER_RADIUS < b.maxZ);
+    const overlapY = (headY > b.minY) && (feetY < b.maxY);
+
+    if (overlapX && overlapY && overlapZ) {
+      return b;
+    }
+  }
+  return null;
+}
+
+function moveWithCollision(pos, deltaVec, eyeHeight) {
+  // Move X
+  const prevX = pos.x;
+  pos.x += deltaVec.x;
+  if (collidesAt(pos, eyeHeight)) {
+    pos.x = prevX;
+  }
+
+  // Move Z
+  const prevZ = pos.z;
+  pos.z += deltaVec.z;
+  if (collidesAt(pos, eyeHeight)) {
+    pos.z = prevZ;
+  }
+
+  // Move Y (Vertical with floor/top landing)
+  const prevY = pos.y;
+  pos.y += deltaVec.y;
+  const hitY = collidesAt(pos, eyeHeight);
+  if (hitY) {
+    if (deltaVec.y < 0) {
+      // Landing on top of a block
+      pos.y = hitY.maxY + eyeHeight;
+      player.vel.y = 0;
+      player.grounded = true;
+    } else if (deltaVec.y > 0) {
+      // Hitting ceiling/underside of a block
+      pos.y = prevY;
+      player.vel.y = 0;
+    }
+  }
+}
+
+function stepTeleportWithCollision(dir, distance, eyeHeight) {
+  const steps = Math.max(1, Math.ceil(distance / 0.5));
+  const stepDist = distance / steps;
+  for (let i = 0; i < steps; i++) {
+    const nextX = player.pos.x + dir.x * stepDist;
+    const nextZ = player.pos.z + dir.z * stepDist;
+    const testPos = new THREE.Vector3(nextX, player.pos.y, nextZ);
+    if (collidesAt(testPos, eyeHeight)) {
+      break; // Stop right before solid obstacle/wall
+    }
+    player.pos.x = nextX;
+    player.pos.z = nextZ;
+  }
+}
+
+// ============================================================================
+// VISIBLE BULLET TRACER SYSTEM
+// ============================================================================
+const activeTracers = [];
+const tracerMat = new THREE.LineBasicMaterial({ color: VALUES.bulletColor || 0x111111 });
+const shotgunTracerMat = new THREE.LineBasicMaterial({ color: 0xe63946 });
+
+function spawnBulletTracer(startPt, endPt, isShotgun = false) {
+  const geo = new THREE.BufferGeometry().setFromPoints([startPt.clone(), endPt.clone()]);
+  const line = new THREE.Line(geo, isShotgun ? shotgunTracerMat : tracerMat);
+  scene.add(line);
+  activeTracers.push({
+    line,
+    geo,
+    expireAt: performance.now() + (VALUES.tracerDurationMs || 95)
+  });
+}
+
+function updateTracers(now) {
+  for (let i = activeTracers.length - 1; i >= 0; i--) {
+    const item = activeTracers[i];
+    if (now >= item.expireAt) {
+      scene.remove(item.line);
+      item.geo.dispose();
+      activeTracers.splice(i, 1);
+    }
+  }
+}
 
 // Player & Enemies
 const player = {
@@ -397,6 +515,13 @@ document.querySelectorAll('.w-tab').forEach(btn => {
   });
 });
 
+function getMuzzleStartPoint() {
+  const rightVec = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+  return camera.position.clone()
+    .add(new THREE.Vector3(0, -0.22, 0))
+    .addScaledVector(rightVec, 0.35);
+}
+
 function fireWeapon() {
   if (hudEditMode) return;
   const w = VALUES.weapons[player.weapon];
@@ -414,36 +539,53 @@ function fireWeapon() {
 
   updateHUD();
 
-  const ray = new THREE.Raycaster();
-  const dir = new THREE.Vector3();
-  camera.getWorldDirection(dir);
-  ray.set(camera.position, dir);
-  ray.far = w.range;
+  const baseDir = new THREE.Vector3();
+  camera.getWorldDirection(baseDir);
+  const muzzlePt = getMuzzleStartPoint();
+  const pellets = w.pellets || 1;
+  const spread = w.spread || 0;
+  const obstacleTargets = [...worldMeshes, ...enemies.map(e => e.mesh)];
 
-  const hits = ray.intersectObjects(enemies.map(e => e.mesh), true);
-  if (hits.length > 0) {
-    const hitObj = hits[0].object;
-    const enemy = enemies.find(e => e.mesh === hitObj.parent || e.mesh === hitObj);
-    if (enemy) {
-      playSound('hitRespond', 760, 'sine', 0.06, 0.09);
-      const isHead = hitObj === enemy.mesh.userData.head;
-      const dmg = isHead && w.name === 'SNIPER' ? 100 : (isHead ? w.dmg * 1.5 : w.dmg);
-      enemy.hp -= dmg;
-      spawnInkSplatter(enemy.pos);
-      if (enemy.hp <= 0) {
-        player.combo++;
-        const banner = document.getElementById('kill-banner');
-        banner.classList.remove('hidden');
-        setTimeout(() => banner.classList.add('hidden'), 1400);
-        playSound('kill', 640, 'square', 0.16, 0.1);
-        if (enemy.isBot) {
-          enemy.hp = 100;
-          enemy.pos.set((Math.random() - 0.5) * 60, 0, (Math.random() - 0.5) * 60);
-          enemy.mesh.position.copy(enemy.pos);
+  for (let p = 0; p < pellets; p++) {
+    const dir = baseDir.clone();
+    if (spread > 0) {
+      dir.x += (Math.random() - 0.5) * spread;
+      dir.y += (Math.random() - 0.5) * spread;
+      dir.z += (Math.random() - 0.5) * spread;
+      dir.normalize();
+    }
+
+    const ray = new THREE.Raycaster(camera.position, dir, 0.1, w.range);
+    const hits = ray.intersectObjects(obstacleTargets, true);
+
+    let endPt = camera.position.clone().addScaledVector(dir, w.range);
+    if (hits.length > 0) {
+      endPt = hits[0].point.clone();
+      const hitObj = hits[0].object;
+      const enemy = enemies.find(e => e.mesh === hitObj.parent || e.mesh === hitObj);
+      if (enemy) {
+        playSound('hitRespond', 760, 'sine', 0.06, 0.09);
+        const isHead = hitObj === enemy.mesh.userData.head;
+        const dmg = isHead && w.name === 'SNIPER' ? 100 : (isHead ? w.dmg * 1.5 : w.dmg);
+        enemy.hp -= dmg;
+        spawnInkSplatter(enemy.pos);
+        if (enemy.hp <= 0) {
+          player.combo++;
+          const banner = document.getElementById('kill-banner');
+          banner.classList.remove('hidden');
+          setTimeout(() => banner.classList.add('hidden'), 1400);
+          playSound('kill', 640, 'square', 0.16, 0.1);
+          if (enemy.isBot) {
+            enemy.hp = 100;
+            enemy.pos.set((Math.random() - 0.5) * 60, 0, (Math.random() - 0.5) * 60);
+            enemy.mesh.position.copy(enemy.pos);
+          }
+          updateHUD();
         }
-        updateHUD();
       }
     }
+
+    spawnBulletTracer(muzzlePt, endPt, w.name === 'SHOTGUN');
   }
 }
 
@@ -500,7 +642,7 @@ bindActionButton('btn-grapple', () => {
   camera.getWorldDirection(dir);
   ray.set(camera.position, dir);
   ray.far = VALUES.grappleMaxRange;
-  const hits = ray.intersectObjects(grappleMeshes);
+  const hits = ray.intersectObjects(worldMeshes);
   if (hits.length > 0) {
     player.grapplePoint = hits[0].point.clone();
     tetherLine.visible = true;
@@ -521,9 +663,7 @@ bindActionButton('btn-teleport', () => {
   dir.y = 0;
   if (dir.lengthSq() < 0.0001) dir.set(0, 0, -1);
   dir.normalize();
-  player.pos.addScaledVector(dir, VALUES.teleportDistance);
-  player.pos.x = Math.max(-62, Math.min(62, player.pos.x));
-  player.pos.z = Math.max(-62, Math.min(62, player.pos.z));
+  stepTeleportWithCollision(dir, VALUES.teleportDistance, player.height);
   player.tpCooldown = VALUES.teleportCooldown;
   const flash = document.getElementById('teleport-flash');
   flash.style.opacity = '1';
@@ -581,6 +721,8 @@ function loop(now) {
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
 
+  updateTracers(now);
+
   if (!gameStarted) { renderer.render(scene, camera); return; }
 
   const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
@@ -606,19 +748,22 @@ function loop(now) {
       player.grounded = false;
     } else {
       toPoint.normalize();
-      player.pos.addScaledVector(toPoint, VALUES.grappleSpeed * dt);
+      const stepVec = toPoint.multiplyScalar(VALUES.grappleSpeed * dt);
+      moveWithCollision(player.pos, stepVec, player.height);
       tetherLine.geometry.setFromPoints([player.pos.clone().add(new THREE.Vector3(0, -0.5, 0)), player.grapplePoint]);
     }
   } else {
     const moveFwd = -joyVec.y;
     const moveRight = joyVec.x;
-    player.pos.addScaledVector(forward, moveFwd * speed * dt);
-    player.pos.addScaledVector(right, moveRight * speed * dt);
-    player.pos.x = Math.max(-62, Math.min(62, player.pos.x));
-    player.pos.z = Math.max(-62, Math.min(62, player.pos.z));
-
     player.vel.y -= VALUES.gravity * dt;
-    player.pos.y += player.vel.y * dt;
+
+    const deltaVec = new THREE.Vector3();
+    deltaVec.addScaledVector(forward, moveFwd * speed * dt);
+    deltaVec.addScaledVector(right, moveRight * speed * dt);
+    deltaVec.y = player.vel.y * dt;
+
+    moveWithCollision(player.pos, deltaVec, player.height);
+
     if (player.pos.y <= player.height) {
       player.pos.y = player.height;
       player.vel.y = 0;
